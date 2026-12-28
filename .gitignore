@@ -1,0 +1,21 @@
+# Compiled binaries
+macos/dsi-server
+dsi-server
+*.o
+*.dSYM/
+
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+DerivedData/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Linux / temporary
+*~
+*.swp
+*.tmp
