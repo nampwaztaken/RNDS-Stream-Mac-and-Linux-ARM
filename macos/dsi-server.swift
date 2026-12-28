@@ -87,7 +87,7 @@ func strip(_ b: [UInt8]) -> [UInt8] {
     while i + 3 < b.count, b[i] == 0xFF {
         let marker = b[i + 1]
         if marker == 0xDA { break }
-        let end = i + 2 + Int(b[i + 2]) << 8 + Int(b[i + 3])
+        let end = i + 2 + (Int(b[i + 2]) << 8) + Int(b[i + 3])
         if end > b.count { return b }
         if marker != 0xE1 && marker != 0xE2 { out += b[i..<end] }
         i = end
@@ -120,15 +120,29 @@ func readLine(_ fd: Int32) -> String? {
 }
 
 let source = CGEventSource(stateID: .hidSystemState)
+let shiftBit = 1 << 1, controlBit = 1 << 11
 
-func key(_ code: CGKeyCode, _ down: Bool) {
-    CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap)
+func modifierFlags(_ held: Int) -> CGEventFlags {
+    var flags: CGEventFlags = []
+    if held & shiftBit != 0 { flags.insert(.maskShift) }
+    if held & controlBit != 0 { flags.insert(.maskControl) }
+    return flags
 }
 
-func mouse(_ type: CGEventType, _ button: CGMouseButton, dx: CGFloat = 0, dy: CGFloat = 0) {
+func key(_ code: CGKeyCode, _ down: Bool, flags: CGEventFlags) {
+    guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
+    event.flags = flags
+    event.post(tap: .cghidEventTap)
+}
+
+func mouse(_ type: CGEventType, _ button: CGMouseButton, dx: CGFloat = 0, dy: CGFloat = 0, flags: CGEventFlags) {
     let now = CGEvent(source: nil)?.location ?? .zero
     let point = CGPoint(x: now.x + dx, y: now.y + dy)
     guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
+    event.flags = flags
+    if type == .leftMouseDown || type == .leftMouseUp || type == .rightMouseDown || type == .rightMouseUp {
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+    }
     event.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx))
     event.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy))
     event.post(tap: .cghidEventTap)
@@ -136,14 +150,15 @@ func mouse(_ type: CGEventType, _ button: CGMouseButton, dx: CGFloat = 0, dy: CG
 
 func apply(_ held: Int, _ previous: Int, _ dx: Int, _ dy: Int) {
     let changed = held ^ previous
-    for (bit, code) in keys where changed & bit != 0 { key(code, held & bit != 0) }
-    if changed & leftButton != 0 { mouse(held & leftButton != 0 ? .leftMouseDown : .leftMouseUp, .left) }
-    if changed & rightButton != 0 { mouse(held & rightButton != 0 ? .rightMouseDown : .rightMouseUp, .right) }
+    let flags = modifierFlags(held)
+    for (bit, code) in keys where changed & bit != 0 { key(code, held & bit != 0, flags: flags) }
+    if changed & leftButton != 0 { mouse(held & leftButton != 0 ? .leftMouseDown : .leftMouseUp, .left, flags: flags) }
+    if changed & rightButton != 0 { mouse(held & rightButton != 0 ? .rightMouseDown : .rightMouseUp, .right, flags: flags) }
     if dx != 0 || dy != 0 {
         let type: CGEventType = held & leftButton != 0 ? .leftMouseDragged
             : held & rightButton != 0 ? .rightMouseDragged : .mouseMoved
         mouse(type, held & rightButton != 0 ? .right : .left,
-              dx: CGFloat(dx) * mouseSpeed, dy: CGFloat(dy) * mouseSpeed)
+              dx: CGFloat(dx) * mouseSpeed, dy: CGFloat(dy) * mouseSpeed, flags: flags)
     }
 }
 
